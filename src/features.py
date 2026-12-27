@@ -1,11 +1,13 @@
 """Leakage-aware feature engineering for one-hour-ahead demand."""
 from pathlib import Path
+
 import pandas as pd
 
 TARGET = "cnt"
 FEATURE_COLUMNS = [
-    "hour", "dayofweek", "month", "is_weekend", "season",
-    "lag_1", "lag_24", "lag_168", "rolling_mean_24", "rolling_mean_168",
+    "hour", "dayofweek", "month", "season", "holiday", "workingday",
+    "is_weekend", "yr", "lag_1", "lag_24", "lag_168",
+    "rolling_mean_24", "rolling_mean_168",
 ]
 
 
@@ -29,8 +31,8 @@ def load_hourly_data(path: str | Path) -> pd.DataFrame:
 def make_features(frame: pd.DataFrame) -> pd.DataFrame:
     """Build features from information preceding each target hour.
 
-    One-step-ahead assumption: the prior observed hourly count is available
-    when a forecast is issued. This does not simulate recursive multi-step use.
+    Calendar fields are known in advance. Demand lags and rolling means end
+    at t-1, so the target count at t cannot enter its own feature vector.
     """
     data = frame.copy()
     idx = data.index
@@ -38,8 +40,10 @@ def make_features(frame: pd.DataFrame) -> pd.DataFrame:
     data["dayofweek"] = idx.dayofweek
     data["month"] = idx.month
     data["is_weekend"] = (idx.dayofweek >= 5).astype(int)
-    if "season" not in data:
-        data["season"] = 0
+    for column in ["season", "holiday", "workingday", "yr"]:
+        if column not in data.columns:
+            data[column] = 0
+
     previous = data[TARGET].shift(1)
     data["lag_1"] = previous
     data["lag_24"] = data[TARGET].shift(24)
