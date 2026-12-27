@@ -5,11 +5,12 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from src.features import FEATURE_COLUMNS, load_hourly_data, make_features
 
@@ -18,6 +19,13 @@ DATA_PATH = ROOT / "data" / "raw" / "hour.csv"
 REPORTS = ROOT / "reports"
 MODELS = ROOT / "models"
 TEST_START = pd.Timestamp("2012-07-01")
+CATEGORICAL = [
+    "hour", "dayofweek", "month", "season", "holiday",
+    "workingday", "is_weekend", "yr",
+]
+NUMERIC = [
+    "lag_1", "lag_24", "lag_168", "rolling_mean_24", "rolling_mean_168",
+]
 
 
 def score(actual, predicted):
@@ -32,7 +40,7 @@ def score(actual, predicted):
 
 
 def expanding_folds(data):
-    """Three expanding validation folds ending before the fixed test window."""
+    """Three expanding validation folds, all before the fixed final test."""
     boundaries = [
         ("2011-09-01", "2011-11-01"),
         ("2012-01-01", "2012-03-01"),
@@ -57,6 +65,25 @@ def baselines(frame):
     }
 
 
+def build_models():
+    ridge_preprocessor = ColumnTransformer(
+        transformers=[
+            ("calendar", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
+            ("history", StandardScaler(), NUMERIC),
+        ]
+    )
+    return {
+        "ridge": make_pipeline(ridge_preprocessor, Ridge(alpha=1.0)),
+        "random_forest": RandomForestRegressor(
+            n_estimators=300, min_samples_leaf=2, random_state=42, n_jobs=-1
+        ),
+        "hist_gradient_boosting": HistGradientBoostingRegressor(
+            max_iter=250, learning_rate=0.06, max_leaf_nodes=20,
+            l2_regularization=1.0, random_state=42
+        ),
+    }
+
+
 def main():
     if not DATA_PATH.exists():
         raise FileNotFoundError("Run python -m src.download_data first")
@@ -69,19 +96,9 @@ def main():
     if development.empty or test.empty:
         raise ValueError("Expected data before and after the July 2012 test boundary")
 
-    candidates = {
-        "ridge": make_pipeline(StandardScaler(), Ridge(alpha=1.0)),
-        "random_forest": RandomForestRegressor(
-            n_estimators=300, min_samples_leaf=2, random_state=42, n_jobs=-1
-        ),
-        "hist_gradient_boosting": HistGradientBoostingRegressor(
-            max_iter=250, learning_rate=0.06, max_leaf_nodes=20,
-            l2_regularization=1.0, random_state=42
-        ),
-    }
-
+    candidates = build_models()
     fold_scores = {name: [] for name in candidates}
-    for fold_number, (train, valid) in enumerate(expanding_folds(development), start=1):
+    for train, valid in expanding_folds(development):
         for name, model in candidates.items():
             model.fit(train[FEATURE_COLUMNS], train["cnt"])
             prediction = model.predict(valid[FEATURE_COLUMNS])
