@@ -17,12 +17,14 @@ have a value:
 | This system (12 versions over the year) | 32.85 | 53.75 | −7.54 |
 | LightGBM trained on 2011, never retrained | 45.38 | 78.94 | −21.75 |
 | Same hour last week | 60.61 | 103.99 | −0.16 |
+| ExtraTrees, same 2011 rows, never retrained | 50.40 | 87.73 | −21.25 |
 
 58 retrain triggers → 11 promotions (v1 to v12) and 47 rejections. 34 drift alerts were logged; none of them
 touched the model.
 
 The report (`reports/backtest_report.md`) has the by-month and by-hour tables, the promotion log, the full
-rejection list, and the days where retraining did not help.
+rejection list, and the days where retraining did not help. It also carries an ExtraTrees comparison trained
+on the same 2011 rows and never retrained (MAE 50.40), behind both the system and the frozen LightGBM.
 
 ## Getting started
 
@@ -33,6 +35,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python scripts/download_data.py          # downloads hour.csv into data/raw/ and checks its sha256
 python -m bikecast replay --fresh        # trains v1 on 2011, replays 2012, writes logs/ and reports/
+python -m bikecast benchmark             # ExtraTrees comparison: train on 2011, score on 2012
 python -m bikecast report                # rebuilds reports/backtest_report.md from the replay artifacts
 python -m pytest                         # 137 tests
 ```
@@ -84,6 +87,7 @@ src/bikecast/
   registry.py                      registry.json, safe model load, promote/rollback, status
   drift.py                         input drift monitor (alert only)
   error_monitor.py                 rolling error + retrain trigger
+  extratrees.py                    ExtraTrees comparison model (2011 train, scored on 2012)
   monitor.py                       the hour loop wiring all of it together
   report.py                        builds reports/backtest_report.md
   cli.py, __main__.py              python -m bikecast ...

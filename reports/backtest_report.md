@@ -19,8 +19,9 @@ On the 8,684 hours of 2012 where every predictor has a value, the system ran at 
 | System (active model as it ran) | 8,684 | 32.85 | 53.75 | -7.54 | — |
 | Frozen v1 (never retrained) | 8,684 | 45.38 | 78.94 | -21.75 | 52.8% |
 | Same hour last week | 8,684 | 60.61 | 103.99 | -0.16 | 66.6% |
+| ExtraTrees (trained on 2011, never retrained) | 8,684 | 50.40 | 87.73 | -21.25 | 60.5% |
 
-Bias is the mean of prediction minus actual (negative = under-predicting). The system's error is lower than the frozen model's on 52.8% of hours (equal on 13.3% — the hours while v1 itself was active) and lower than the same-hour-last-week baseline's on 66.6% of hours.
+Bias is the mean of prediction minus actual (negative = under-predicting). The system's error is lower than the frozen model's on 52.8% of hours (equal on 13.3% — the hours while v1 itself was active) and lower than the same-hour-last-week baseline's on 66.6% of hours. The ExtraTrees comparison uses the same 2011 training rows and features and is never retrained; its MAE is 50.40 on 8,684 of those hours.
 
 ## By month
 

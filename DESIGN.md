@@ -109,6 +109,16 @@ Loading rules (`Registry.load_booster`):
 Rollback: `python -m bikecast rollback` pops the stack; `--to vN` goes to any version. Both are logged.
 There is no automatic rollback after a promotion.
 
+## ExtraTrees comparison
+
+An optional benchmark, not part of the monitored system: `python -m bikecast benchmark` fits an
+`ExtraTreesRegressor` (300 trees, `min_samples_leaf=2`, seed 42) on the same 2011 training rows as v1 and
+scores it on 2012 without retraining. sklearn trees cannot take NaN, so missing feature values are filled
+with the column median of the training rows. Results go to `reports/extratrees_predictions.csv` and
+`reports/extratrees_summary.json`; the report picks up its row when those files exist. On 2012 it lands at
+MAE 50.40, between frozen LightGBM (45.38) and the same-hour-last-week baseline (60.61), and well behind the
+retraining system (32.85).
+
 ## Logs
 
 Append-only JSON Lines under `logs/`: `predictions.jsonl` (one line per observed hour: model version,

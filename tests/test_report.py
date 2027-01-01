@@ -61,6 +61,19 @@ def test_report_handles_a_run_without_promotions(tmp_path, feature_table, real):
     assert "better than both" in text or "Months where the system was not better" in text
 
 
+def test_report_includes_extratrees_row_when_benchmark_ran(tmp_path, feature_table, real):
+    cfg, summary = _run_small(tmp_path, feature_table, real)
+    first = report.build_report(cfg)
+    assert "ExtraTrees" not in first
+
+    frame = summary.frame.dropna(subset=["actual"])
+    et = pd.DataFrame({"ts": frame["ts"], "actual": frame["actual"], "y_hat_et": frame["actual"] * 1.1})
+    et.to_csv(cfg.reports_dir / "extratrees_predictions.csv", index=False)
+
+    text = report.build_report(cfg)
+    assert "ExtraTrees (trained on 2011, never retrained)" in text
+
+
 def test_report_needs_artifacts(tmp_path):
     cfg = Config(project_root=tmp_path, data_root=DATA_ROOT)
     with pytest.raises(FileNotFoundError, match="no replay predictions"):

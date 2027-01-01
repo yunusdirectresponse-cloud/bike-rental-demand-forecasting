@@ -7,6 +7,5 @@ registry/registry.json
 registry/models/*.txt
 reports/figures/*.png
 reports/replay_predictions.csv
+reports/extratrees_predictions.csv
 reports/replay.log
-
-*.egg-info/

@@ -1,0 +1,12 @@
+{
+  "model": "ExtraTreesRegressor",
+  "n_estimators": 300,
+  "min_samples_leaf": 2,
+  "trained_rows": 7976,
+  "val_start": "2011-12-04 00:00:00",
+  "mae_ref": 19.200376432486294,
+  "n": 8684,
+  "mae": 50.40420415579098,
+  "rmse": 87.73407308384215,
+  "bias": -21.252518757357084
+}

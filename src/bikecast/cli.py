@@ -8,9 +8,10 @@ import resource
 import sys
 import time
 
+import numpy as np
 import pandas as pd
 
-from . import features, ingest, logging_setup, monitor, report, trainer
+from . import extratrees, features, ingest, logging_setup, monitor, report, trainer
 from .config import Config
 from .registry import Registry, RegistryError, status_lines
 
@@ -30,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--fresh", action="store_true", help="clear registry, models and logs first")
 
     sub.add_parser("report", help="rebuild reports/backtest_report.md from the replay artifacts")
+    sub.add_parser("benchmark", help="train the ExtraTrees comparison on 2011 and score it on 2012")
     return parser
 
 
@@ -116,6 +118,40 @@ def _run_replay(cfg: Config, args) -> int:
     return 0
 
 
+def _run_benchmark(cfg: Config) -> int:
+    cfg.ensure_dirs()
+    frame = ingest.read_hourly(cfg)
+    feature_table = features.build_feature_table(frame, cfg)
+    et = extratrees.train_extratrees(feature_table, cfg)
+    preds = extratrees.predict_2012(et, feature_table, cfg)
+
+    reports = cfg.reports_dir
+    preds.to_csv(reports / "extratrees_predictions.csv", index=False)
+    replay_path = reports / "replay_predictions.csv"
+    replay = pd.read_csv(replay_path, parse_dates=["ts"]) if replay_path.exists() else None
+    rows = extratrees.benchmark_rows(preds, replay)
+
+    summary = {
+        "model": "ExtraTreesRegressor",
+        "n_estimators": 300,
+        "min_samples_leaf": 2,
+        "trained_rows": et.n_train,
+        "val_start": str(et.val_start),
+        "mae_ref": et.mae_ref,
+        "n": int(len(rows)),
+        "mae": float((rows["actual"] - rows["y_hat_et"]).abs().mean()),
+        "rmse": float(np.sqrt(((rows["actual"] - rows["y_hat_et"]) ** 2).mean())),
+        "bias": float((rows["y_hat_et"] - rows["actual"]).mean()),
+    }
+    (reports / "extratrees_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"ExtraTrees (n=300 trees, trained on {et.n_train} rows of 2011): "
+        f"MAE {summary['mae']:.2f}, RMSE {summary['rmse']:.2f}, bias {summary['bias']:.2f} on {summary['n']:,} hours"
+    )
+    print(f"saved {reports / 'extratrees_predictions.csv'} and extratrees_summary.json")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = Config()
@@ -136,6 +172,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "replay":
         return _run_replay(cfg, args)
+
+    if args.command == "benchmark":
+        return _run_benchmark(cfg)
 
     if args.command == "report":
         try:

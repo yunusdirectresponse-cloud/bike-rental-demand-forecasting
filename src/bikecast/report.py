@@ -153,13 +153,40 @@ def build_report(cfg: Config) -> str:
         ["Frozen v1 (never retrained)", f"{n:,}", _f(mae_fr), _f(rmse('err_frozen')), _f(bias('bias_frozen')), f"{100 * better_fr:.1f}%"],
         ["Same hour last week", f"{n:,}", _f(mae_lw), _f(rmse('err_lastweek')), _f(bias('bias_lastweek')), f"{100 * better_lw:.1f}%"],
     ]
+
+    # Optional ExtraTrees comparison, when the benchmark has been run.
+    et_note = ""
+    et_path = cfg.reports_dir / "extratrees_predictions.csv"
+    if et_path.exists():
+        et = pd.read_csv(et_path, parse_dates=["ts"]).dropna(subset=["y_hat_et"])
+        merged = common.merge(et[["ts", "y_hat_et"]], on="ts", how="inner")
+        if len(merged) > 0:
+            err_et = (merged["actual"] - merged["y_hat_et"]).abs()
+            rmse_et = float(np.sqrt((err_et ** 2).mean()))
+            bias_et = float((merged["y_hat_et"] - merged["actual"]).mean())
+            win_et = float((merged["err_sys"] < err_et).mean())
+            rows.append(
+                [
+                    "ExtraTrees (trained on 2011, never retrained)",
+                    f"{len(merged):,}",
+                    _f(float(err_et.mean())),
+                    _f(rmse_et),
+                    _f(bias_et),
+                    f"{100 * win_et:.1f}%",
+                ]
+            )
+            et_note = (
+                f" The ExtraTrees comparison uses the same 2011 training rows and features and is never retrained; "
+                f"its MAE is {_f(float(err_et.mean()))} on {len(merged):,} of those hours."
+            )
+
     add(_md_table(["Predictor", "Hours", "MAE", "RMSE", "Bias", "Hours the system beats it"], rows))
     add("")
     add(
         f"Bias is the mean of prediction minus actual (negative = under-predicting). The system's error is lower "
         f"than the frozen model's on {100 * better_fr:.1f}% of hours (equal on {100 * equal_fr:.1f}% — the "
         f"hours while v1 itself was active) and lower than the same-hour-last-week baseline's on "
-        f"{100 * better_lw:.1f}% of hours."
+        f"{100 * better_lw:.1f}% of hours.{et_note}"
     )
     add("")
 
