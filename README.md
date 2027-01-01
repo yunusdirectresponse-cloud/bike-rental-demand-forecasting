@@ -1,41 +1,103 @@
-# Hourly Bike-Rental Demand Forecasting
+# bikecast
 
-A reproducible starter implementation for the Week 1 AI project plan. It forecasts total system rentals one hour ahead using the UCI Bike Sharing hourly dataset.
+Next-hour bike demand forecaster for the UCI Bike Sharing hourly dataset (Washington, D.C., 2011–2012).
+It scores the model one hour at a time, watches its input drift and its own error, retrains when the error
+gets bad, and promotes a candidate only if the candidate beats the running model on the last week of data it
+has never seen.
 
-**Status:** code scaffold and methodology are published. No model performance result is claimed until the pipeline is run.
+CPU only. The full 2012 replay runs in about 45 seconds at roughly 200 MB peak memory.
 
-## Dataset
-Official source: https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset  
-Use the hourly file (hour.csv); target is cnt. The downloader stores the raw archive locally and records SHA-256 checksums.
+## Result on 2012
 
-## Forecast design and leakage controls
-Use calendar features and historical demand available before the target hour. Do not use casual or registered because they sum to cnt. Do not use weather observed during the target hour because it is not available when the forecast is issued. Lag and rolling features are shifted so the target row cannot contribute to its own predictors.
+Replay: 8,784 clock hours (8,734 observed, 50 missing). Scored on the 8,684 hours where all three predictors
+have a value:
 
-## Evaluation plan
-The final test window is **1 July through 31 December 2012**. It is held back until model selection is complete. Three expanding validation folds are used before the test window. Compare Ridge, Random Forest and histogram-based gradient boosting with simple baselines: last hour, same hour yesterday (t-24), and same hour last week (t-168). Report MAE, RMSE, WAPE and mean signed error. No random train/test split is used.
+| | MAE | RMSE | bias |
+|---|---:|---:|---:|
+| This system (12 versions over the year) | 32.85 | 53.75 | −7.54 |
+| LightGBM trained on 2011, never retrained | 45.38 | 78.94 | −21.75 |
+| Same hour last week | 60.61 | 103.99 | −0.16 |
 
-## Run
-Python 3.10 or newer:
+58 retrain triggers → 11 promotions (v1 to v12) and 47 rejections. 34 drift alerts were logged; none of them
+touched the model.
 
-    python -m venv .venv
-    pip install -r requirements.txt
-    python -m src.download_data
-    python -m src.train
-    pytest -q
+The report (`reports/backtest_report.md`) has the by-month and by-hour tables, the promotion log, the full
+rejection list, and the days where retraining did not help.
 
-The training script writes metrics, fold-level scores, predictions and a fitted model locally. Generated data and results are excluded from Git. Do not report scores until you have run the code.
+## Getting started
 
-## Scope and limitations
-This is a one-step, system-wide forecast. It assumes the previous hour's actual count is available when a forecast is issued. It does not implement recursive multi-hour prediction, station-level allocation, live feeds or automated fleet decisions. The source data is from Washington, D.C. in 2011-2012; performance cannot be assumed to transfer to another city or present-day demand.
+Python 3.12.
 
-## Repository structure
-- src/download_data.py: official UCI download and checksum manifest
-- src/features.py: timestamp validation and leakage-aware lag features
-- src/train.py: expanding-fold validation and fixed chronological test
-- tests/: feature leakage checks
-- docs/methodology.md: modelling and evaluation notes
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python scripts/download_data.py          # downloads hour.csv into data/raw/ and checks its sha256
+python -m bikecast replay --fresh        # trains v1 on 2011, replays 2012, writes logs/ and reports/
+python -m bikecast report                # rebuilds reports/backtest_report.md from the replay artifacts
+python -m pytest                         # 137 tests
+```
 
-## References
-- UCI Machine Learning Repository, Bike Sharing Dataset: https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset
-- Fanaee-T, H. and Gama, J. (2014). Event labeling combining ensemble detectors and background knowledge. https://doi.org/10.1007/s13748-013-0040-3
-- scikit-learn documentation: https://scikit-learn.org/stable/
+Other commands:
+
+```bash
+python -m bikecast status                # active version, versions table, promotion/rejection counts
+python -m bikecast rollback              # back to the version before the active one
+python -m bikecast rollback --to v3      # any version in the registry
+python -m bikecast replay --start "2012-03-01 00:00" --end "2012-03-15 23:00"
+```
+
+## How it works
+
+- **Replay.** 2012 is walked one hour at a time. A missing hour advances the clock but produces no
+  prediction and no score.
+- **Features.** Known at the hour (calendar + weather columns) plus the target's history strictly before
+  the hour: lags 1, 2, 24 and 168 hours, and mean/max/min over the previous 24 and 168 hours. Lags are
+  matched by timestamp, so a missing hour leaves NaN rather than shifting values.
+- **Error monitor.** Rolling 24-hour MAE of the active model. Trigger retraining when it is above 1.5× the
+  model's fit-time reference error, with at least 12 observed hours in the window and a 48-hour cooldown.
+- **Trainer + gate.** A candidate is trained on rows up to t−168 only (the last 4 weeks of that are held
+  out to measure its own reference error). It is scored against the active model on the last 168 hours,
+  which it never saw. Promoted if its MAE is at most 0.95× the active model's, on the same hours.
+- **Drift monitor.** Each weather input's trailing 24 h mean against the daily means of the previous 28
+  days; |z| ≥ 3 writes an alert. It only logs. The drift module cannot import the trainer or the registry.
+- **Registry.** `registry/registry.json` is the source of truth: active version, rollback stack, per-version
+  file path, sha256, status, metrics. Models are LightGBM text files under `registry/models/` and are only
+  loaded if their sha256 matches the registry. No pickle anywhere.
+- **Logs.** JSON Lines: `logs/predictions.jsonl`, `logs/alerts.jsonl`, `logs/registry_events.jsonl`.
+
+## Layout
+
+```
+data/raw/hour.csv                  raw UCI file, sha256 checked on every load
+scripts/download_data.py           fetch hour.csv from UCI
+src/bikecast/
+  config.py                        paths, thresholds, windows, seed
+  schema.py                        column contract, forbidden columns
+  ingest.py                        verified load, hourly clock, gap report
+  features.py                      lags and rolling features from history < t
+  replay.py                        the simulated live clock (resumable cursor)
+  baselines.py                     same-hour-last-week, frozen-model wrapper
+  metrics.py                       MAE / RMSE / bias, rolling window MAE
+  backtest.py                      replay a window, score predictors on common hours
+  trainer.py                       LightGBM candidate on data <= t-168
+  gate.py                          promotion rule and action
+  registry.py                      registry.json, safe model load, promote/rollback, status
+  drift.py                         input drift monitor (alert only)
+  error_monitor.py                 rolling error + retrain trigger
+  monitor.py                       the hour loop wiring all of it together
+  report.py                        builds reports/backtest_report.md
+  cli.py, __main__.py              python -m bikecast ...
+tests/                             pytest suite (137 tests)
+DESIGN.md                          design notes
+reports/backtest_report.md         the run report
+```
+
+## Notes
+
+- Single-step, system-wide forecast: one number for all stations, one hour ahead.
+- Weather columns are treated as known before the hour starts. That is the dataset's convention; a live
+  deployment would need a forecast and that assumption would need revisiting.
+- The same-hour-last-week baseline has no value when t−168 is one of the missing hours, so the common set
+  is 50 hours smaller than the observed set.
+- Rollback is manual. There is no automatic rollback after a bad promotion.
+- Data source: UCI Machine Learning Repository, Bike Sharing Dataset (275).
